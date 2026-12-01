@@ -8,7 +8,14 @@
  *    Pix ANTES do Mês 1 (regra dos caixas desde 08/10/2026);
  *  - taxa de serviço em todas as parcelas;
  *  - correção da cota a partir do 2º mês (IPCA estimado 0,41% ao mês);
- *  - comissão do recrutador (10% do caixa) só na última parcela;
+ *  - comissão do administrador (10% do caixa) só na última parcela e só em
+ *    caixa de administrador parceiro (caixa da Juntix não tem — switch por
+ *    caixa desde 01/12/2026);
+ *  - Caixa Rende (escada PF v3, caixas Prime ≥ R$ 2.000): parcela por
+ *    POSIÇÃO = cota do Rende a 1% a.m. + sobretaxa 12/10/8/6/4/2% do caixa
+ *    nas primeiras (até 6, no máximo metade). Quem recebe antes paga mais,
+ *    quem espera paga menos; todo mês o contemplado recebe o valor cheio.
+ *    Paridade com backend/src/common/utils/prime-flex.helpers.ts;
  *  - score mínimo por valor do caixa.
  */
 (function () {
@@ -22,6 +29,33 @@
     var COMISSAO_PCT = 0.1;
     var VALOR_MIN = 1000;
     var VALOR_MAX = 20000;
+    var PRIME_MIN = 2000; // limiar Prime vigente (platform-config)
+    var TAXA_RENDE = 0.01;
+    var SOBRETAXA = [0.12, 0.1, 0.08, 0.06, 0.04, 0.02];
+
+    // Cotas do Rende em centavos (soma exata = valor do caixa).
+    function cotasRende(valor, meses) {
+        var fat = [];
+        for (var k = 1; k <= meses; k++) fat.push(Math.pow(1 + TAXA_RENDE, -k));
+        var soma = fat.reduce(function (a, b) { return a + b; }, 0);
+        var total = Math.round(valor * 100);
+        var brutas = fat.map(function (f) { return (total * f) / soma; });
+        var cotas = brutas.map(Math.floor);
+        var resto = total - cotas.reduce(function (a, b) { return a + b; }, 0);
+        var ordem = brutas
+            .map(function (b, i) { return { i: i, fr: b - Math.floor(b) }; })
+            .sort(function (a, b) { return b.fr - a.fr || a.i - b.i; });
+        for (var j = 0; resto > 0; j = (j + 1) % meses, resto--) cotas[ordem[j].i] += 1;
+        return cotas;
+    }
+
+    // Parcela do caixa (sem taxas) de quem recebe na posição `pos`.
+    function parcelaPosicao(valor, meses, pos) {
+        if (valor < PRIME_MIN) return valor / meses;
+        var qtd = Math.min(SOBRETAXA.length, Math.floor(meses / 2));
+        var sobretaxa = pos <= qtd ? Math.round((valor * SOBRETAXA[pos - 1] * 100) / meses) : 0;
+        return (cotasRende(valor, meses)[pos - 1] + sobretaxa) / 100;
+    }
 
     var brl = function (v) {
         return (Math.round(v * 100) / 100).toLocaleString('pt-BR', {
@@ -51,9 +85,9 @@
         return Math.min(100, Math.max(31, Math.round(min)));
     }
 
-    function composicao(valor, meses) {
-        var base = valor / meses;
-        var comissao = (valor * COMISSAO_PCT) / meses;
+    function composicao(valor, meses, posicao, comissaoAtiva) {
+        var base = parcelaPosicao(valor, meses, posicao || meses);
+        var comissao = comissaoAtiva ? (valor * COMISSAO_PCT) / meses : 0;
         var parcelas = [];
         for (var pos = 1; pos <= meses; pos++) {
             var ipca = pos === 1 ? 0 : base * (Math.pow(1 + IPCA_MES, pos - 1) - 1);
@@ -70,7 +104,31 @@
         return { base: base, adesao: taxaAdesao(valor), comissao: comissao, parcelas: parcelas };
     }
 
-    var estado = { valor: null, meses: null };
+    var estado = { valor: null, meses: null, posicao: null, comissao: false };
+    var elPassoPos = raiz.querySelector('[data-sim-passo-posicao]');
+    var elPosicoes = raiz.querySelector('[data-sim-posicoes]');
+    var elComissao = raiz.querySelector('[data-sim-comissao]');
+
+    // Botões de posição (1..meses) com a parcela de cada uma.
+    function montarPosicoes() {
+        var prime = estado.valor && estado.valor >= PRIME_MIN && estado.meses;
+        // `hidden` sozinho não basta: o CSS das linhas define display.
+        elPassoPos.hidden = !prime;
+        elPassoPos.style.display = prime ? '' : 'none';
+        if (!prime) {
+            estado.posicao = null;
+            elPosicoes.innerHTML = '';
+            return;
+        }
+        if (!estado.posicao || estado.posicao > estado.meses) estado.posicao = 1;
+        var html = '';
+        for (var pos = 1; pos <= estado.meses; pos++) {
+            html += '<button type="button" class="sim-opcao' + (pos === estado.posicao ? ' ativo' : '') +
+                '" data-posicao="' + pos + '"><strong>' + pos + 'º</strong><small>' +
+                brl(parcelaPosicao(estado.valor, estado.meses, pos)) + '</small></button>';
+        }
+        elPosicoes.innerHTML = html;
+    }
     var elValores = raiz.querySelector('[data-sim-valores]');
     var elOutro = raiz.querySelector('[data-sim-outro]');
     var elMeses = raiz.querySelector('[data-sim-meses]');
@@ -88,7 +146,8 @@
             elResultado.hidden = true;
             return;
         }
-        var c = composicao(estado.valor, estado.meses);
+        var prime = estado.valor >= PRIME_MIN;
+        var c = composicao(estado.valor, estado.meses, prime ? estado.posicao : null, estado.comissao);
         var p = c.parcelas;
         var meio = p.slice(1, -1);
         var totalParcelas = p.reduce(function (s, x) { return s + x.total; }, 0);
@@ -105,6 +164,16 @@
             : '—';
         elResultado.querySelector('[data-r-ultima]').textContent = brl(p[p.length - 1].total);
         elResultado.querySelector('[data-r-comissao]').textContent = brl(c.comissao);
+        var spanComissao = elResultado.querySelector('[data-r-com-comissao]');
+        spanComissao.hidden = !(c.comissao > 0);
+        spanComissao.style.display = c.comissao > 0 ? '' : 'none';
+        var linhaPos = elResultado.querySelector('[data-r-linha-posicao]');
+        linhaPos.hidden = !prime;
+        linhaPos.style.display = prime ? '' : 'none';
+        if (prime) {
+            elResultado.querySelector('[data-r-posicao]').textContent = estado.posicao + 'º';
+            elResultado.querySelector('[data-r-parcela-posicao]').textContent = brl(c.base) + ' por mês';
+        }
         elResultado.querySelector('[data-r-servico]').textContent = brl(servicoIpca);
         elResultado.querySelector('[data-r-total]').textContent = brl(totalPago);
         elResultado.querySelector('[data-r-score]').textContent =
@@ -128,7 +197,9 @@
             elCta.setAttribute(
                 'data-assistente-texto',
                 'Oi Juntix! Simulei um caixa de ' + brl(estado.valor) + ' em ' +
-                    estado.meses + ' meses e quero saber mais.',
+                    estado.meses + ' meses' +
+                    (prime ? ', recebendo na posição ' + estado.posicao : '') +
+                    ', e quero saber mais.',
             );
         }
         elResultado.hidden = false;
@@ -140,6 +211,7 @@
         estado.valor = Number(b.getAttribute('data-valor'));
         elOutro.value = '';
         marcar(elValores, 'data-valor', estado.valor);
+        montarPosicoes();
         render();
     });
 
@@ -153,6 +225,7 @@
             estado.valor = null;
             elOutro.classList.toggle('invalido', String(elOutro.value).length > 0);
         }
+        montarPosicoes();
         render();
     });
 
@@ -161,8 +234,24 @@
         if (!b) return;
         estado.meses = Number(b.getAttribute('data-meses'));
         marcar(elMeses, 'data-meses', estado.meses);
+        montarPosicoes();
         render();
     });
+
+    elPosicoes.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-posicao]');
+        if (!b) return;
+        estado.posicao = Number(b.getAttribute('data-posicao'));
+        marcar(elPosicoes, 'data-posicao', estado.posicao);
+        render();
+    });
+
+    if (elComissao) {
+        elComissao.addEventListener('change', function () {
+            estado.comissao = elComissao.checked;
+            render();
+        });
+    }
 
     // Score mínimo em cada cartão de valor.
     elValores.querySelectorAll('[data-valor]').forEach(function (b) {

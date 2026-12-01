@@ -128,3 +128,28 @@
 [data-theme="dark"] .sim-linhas li.total b { color: #6ee7b7; }
 .sim-btn-conta { color: var(--color-primary-dark, #047857) !important; border-color: var(--color-primary, #0D9F6E) !important; }
 [data-theme="dark"] .sim-btn-conta { color: #6ee7b7 !important; border-color: #34d399 !important; }
+
+/* Caixa Rende (01/12/2026): posição no simulador + switch da comissão. */
+.sim-grade.meses small { font-size: 0.72rem; }
+.sim-comissao {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    font-size: 0.82rem;
+    color: var(--text-secondary, #475569);
+    margin: 12px 0 4px;
+    cursor: pointer;
+    line-height: 1.45;
+}
+.sim-comissao input { margin-top: 3px; accent-color: #0D9F6E; flex: none; }
+
+/* Seção "Preço por posição" — tabela de exemplo. */
+.pp-exemplo { margin-top: 32px; }
+.pp-exemplo-titulo {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary, #0f172a);
+    margin: 0 0 12px;
+}
+.pp-exemplo .sim-tabela { width: 100%; }
+[data-theme="dark"] .sim-comissao { color: rgba(255, 255, 255, 0.75); }

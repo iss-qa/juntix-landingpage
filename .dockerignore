@@ -1,0 +1,12 @@
+# Só o site vai para a imagem — nada de repositório, docs ou config.
+.git
+.github
+.gitignore
+.dockerignore
+.htaccess
+Dockerfile
+README.md
+LICENSE
+deploy
+*.md
+.DS_Store

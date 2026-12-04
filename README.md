@@ -31,7 +31,7 @@ landingpage/
 
 1. Navegue até a pasta do projeto:
    ```bash
-   cd /Users/isaiassilva/development/projects/caixaJunto/landingpage
+   cd caminho/para/juntix-landingpage
    ```
 
 2. Abra o arquivo `index.html` diretamente no seu navegador preferido:
